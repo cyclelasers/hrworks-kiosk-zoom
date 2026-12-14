@@ -91,3 +91,44 @@
 
   function zoomTrack(track) {
     if (track._kioskZoomDone || track._kioskZoomBusy) return;
+    if (track.readyState !== 'live') return;
+
+    var caps = track.getCapabilities ? track.getCapabilities() : {};
+    if (!caps.zoom) {
+      track._kioskZoomTries = (track._kioskZoomTries || 0) + 1;
+      if (track._kioskZoomTries >= MAX_TRIES) {
+        track._kioskZoomDone = true;
+        setStatus('camera does not expose zoom');
+      }
+      return;
+    }
+
+    var zoom = Math.min(caps.zoom.max, Math.max(caps.zoom.min, ZOOM_FACTOR));
+    track._kioskZoomBusy = true;
+    track.applyConstraints({ advanced: [{ zoom: zoom }] })
+      .then(function () {
+        track._kioskZoomBusy = false;
+        track._kioskZoomDone = true;
+        setStatus('applied ' + zoom + 'x (range ' + caps.zoom.min + '-' + caps.zoom.max + ')');
+      })
+      .catch(function (err) {
+        track._kioskZoomBusy = false;
+        track._kioskZoomTries = (track._kioskZoomTries || 0) + 1;
+        if (track._kioskZoomTries >= MAX_TRIES) track._kioskZoomDone = true;
+        setStatus('failed to set zoom: ' + err);
+      });
+  }
+
+  function tick() {
+    collectFromDocument(document);
+    // Drop tracks that the page has stopped.
+    tracks = tracks.filter(function (track) {
+      return track.readyState !== 'ended';
+    });
+    tracks.forEach(zoomTrack);
+    renderBadge();
+  }
+
+  // The camera can start or restart at any time, so keep checking.
+  setInterval(tick, 1000);
+})();
